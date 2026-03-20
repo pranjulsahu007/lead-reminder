@@ -6,6 +6,7 @@ import {
   SafeAreaView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -51,11 +52,12 @@ function LeadCard({ lead, index }) {
   );
 }
 
-export default function LeadsScreen() {
+export default function LeadsScreen({ user }) {
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [profile, setProfile] = useState(null);
 
   const loadLeads = useCallback(async ({ isRefreshing = false } = {}) => {
     if (!supabase) {
@@ -74,7 +76,32 @@ export default function LeadsScreen() {
 
     setErrorMessage('');
 
-    const { data, error } = await supabase.from('leads').select('*');
+    const { data: profileData, error: profileError } = await supabase
+      .from('profiles')
+      .select('id, role, email')
+      .eq('id', user.id)
+      .single();
+
+    if (profileError) {
+      setErrorMessage(profileError.message);
+      setProfile(null);
+      setLeads([]);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
+    setProfile(profileData);
+
+    const role = profileData?.role?.toLowerCase?.() || '';
+
+    let leadsQuery = supabase.from('leads').select('*');
+
+    if (role !== 'admin') {
+      leadsQuery = leadsQuery.eq('counsellor', profileData?.email || user.email);
+    }
+
+    const { data, error } = await leadsQuery;
 
     if (error) {
       setErrorMessage(error.message);
@@ -85,20 +112,40 @@ export default function LeadsScreen() {
 
     setLoading(false);
     setRefreshing(false);
-  }, []);
+  }, [user.email, user.id]);
 
   useEffect(() => {
     loadLeads();
   }, [loadLeads]);
 
+  const handleLogout = async () => {
+    if (!supabase) {
+      return;
+    }
+
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      setErrorMessage(error.message);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar style="dark" />
       <View style={styles.header}>
-        <Text style={styles.eyebrow}>Supabase</Text>
-        <Text style={styles.title}>All Leads</Text>
+        <View style={styles.headerTopRow}>
+          <View>
+            <Text style={styles.eyebrow}>Supabase</Text>
+            <Text style={styles.title}>All Leads</Text>
+          </View>
+          <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
+            <Text style={styles.logoutButtonText}>Logout</Text>
+          </TouchableOpacity>
+        </View>
         <Text style={styles.subtitle}>
-          Live data from the <Text style={styles.code}>leads</Text> table.
+          Signed in as <Text style={styles.code}>{profile?.email || user.email}</Text>
+          {' '}({profile?.role || 'user'}).
         </Text>
       </View>
 
@@ -155,6 +202,12 @@ const styles = StyleSheet.create({
     paddingTop: 18,
     paddingBottom: 10,
   },
+  headerTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
   eyebrow: {
     fontSize: 12,
     fontWeight: '700',
@@ -177,6 +230,17 @@ const styles = StyleSheet.create({
   code: {
     fontWeight: '700',
     color: '#0f172a',
+  },
+  logoutButton: {
+    backgroundColor: '#dcf3ef',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  logoutButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0f766e',
   },
   listContent: {
     paddingHorizontal: 16,
